@@ -6,7 +6,9 @@ namespace App\Scheduler;
 
 /**
  * Catalogo de jobs. Fuso: America/Sao_Paulo.
- * every(nome, minutos, comandos) | dailyAt(nome, 'HH:MM', comandos)
+ * every(nome, minutos, comandos)
+ * dailyAt(nome, 'HH:MM', comandos)
+ * weeklyAt(nome, dia, 'HH:MM', comandos)  dia: seg|ter|qua|qui|sex|sab|dom ou 1..7 (1=segunda)
  * Cada comando: [nome, [argumentos/opcoes]]. Rodam em sequencia.
  */
 final class ScheduleRegistry
@@ -24,8 +26,8 @@ final class ScheduleRegistry
                 ['app:monitoring:purge'],
             ]),
 
-            // Radares: estado por estado, em sequencia
-            ScheduledJob::dailyAt('radares-importacao', '03:30', array_map(
+            // Radares: semanal (dia e horario ajustaveis), estado por estado, em sequencia
+            ScheduledJob::weeklyAt('radares-importacao', 'dom', '03:30', array_map(
                 static fn (string $uf): array => ['app:import-radares', ['--uf' => [$uf]]],
                 self::UFS,
             )),

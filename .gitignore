@@ -24,3 +24,8 @@
 *.txt
 compose.override.yaml
 ###< dev notes / scratch files ###
+
+###> IDE e artefatos ###
+/.idea/
+*.zip
+###< IDE e artefatos ###

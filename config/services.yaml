@@ -41,4 +41,4 @@ services:
             $logger: '@logger'
 
     App\Email\Contract\EmailTransportInterface:
-        alias: 'App\Email\Transport\NullEmailTransport'
+        alias: 'App\Email\Transport\SymfonyMailerEmailTransport'

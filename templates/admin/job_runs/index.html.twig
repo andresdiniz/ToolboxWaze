@@ -1,0 +1,158 @@
+{% extends 'base.html.twig' %}
+
+{% import _self as m %}
+
+{% macro dur(ms) %}{% if ms is null or ms == '' %}&mdash;{% elseif ms >= 1000 %}{{ (ms / 1000)|number_format(1, ',', '.') }} s{% else %}{{ ms }} ms{% endif %}{% endmacro %}
+
+{% macro badge(status) %}{% if status == 'success' %}<span class="badge bg-success">Sucesso</span>{% elseif status == 'failed' %}<span class="badge bg-danger">Falhou</span>{% else %}<span class="badge bg-warning text-dark">Em execução</span>{% endif %}{% endmacro %}
+
+{% block title %}Execuções do Agendador{% endblock %}
+
+{% block body %}
+<div class="container-fluid mt-4">
+
+    <div class="d-flex justify-content-between align-items-center mb-3">
+        <h2 class="mb-0">
+            <i class="bi bi-clock-history me-2"></i>
+            Execuções do Agendador
+        </h2>
+        <span class="badge bg-secondary fs-6">Total: {{ total }}</span>
+    </div>
+
+    {% if tabelaOk %}
+
+    <div class="row g-3 mb-4">
+        <div class="col-6 col-md-3">
+            <div class="card border-success"><div class="card-body py-2">
+                <div class="text-muted small">Sucesso (24h)</div>
+                <div class="fs-3 fw-semibold text-success">{{ resumo24h.success }}</div>
+            </div></div>
+        </div>
+        <div class="col-6 col-md-3">
+            <div class="card border-danger"><div class="card-body py-2">
+                <div class="text-muted small">Falhas (24h)</div>
+                <div class="fs-3 fw-semibold text-danger">{{ resumo24h.failed }}</div>
+            </div></div>
+        </div>
+        <div class="col-6 col-md-3">
+            <div class="card border-warning"><div class="card-body py-2">
+                <div class="text-muted small">Em execução / presas (24h)</div>
+                <div class="fs-3 fw-semibold text-warning">{{ resumo24h.running }}</div>
+            </div></div>
+        </div>
+    </div>
+
+    {% if ultimos is not empty %}
+    <div class="card mb-4">
+        <div class="card-header"><i class="bi bi-list-check me-1"></i> Última execução de cada comando</div>
+        <div class="table-responsive">
+            <table class="table table-sm table-hover align-middle mb-0">
+                <thead class="table-light">
+                    <tr><th>Comando</th><th>Entrada</th><th>Status</th><th>Início</th><th>Duração</th></tr>
+                </thead>
+                <tbody>
+                    {% for u in ultimos %}
+                    <tr>
+                        <td><a href="{{ path('admin_job_runs_index', {command: u.command}) }}" class="text-decoration-none"><code>{{ u.command }}</code></a></td>
+                        <td class="text-truncate" style="max-width:260px;" title="{{ u.input }}"><small>{{ u.input }}</small></td>
+                        <td>{{ m.badge(u.status) }}</td>
+                        <td class="text-nowrap"><small>{{ u.started_at|date('d/m/Y H:i:s') }}</small></td>
+                        <td class="text-nowrap"><small>{{ m.dur(u.duration_ms) }}</small></td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+    {% endif %}
+
+    <form method="get" class="row g-2 mb-3">
+        <div class="col-auto">
+            <select name="command" class="form-select form-select-sm">
+                <option value="">Todos os comandos</option>
+                {% for c in comandos %}
+                    <option value="{{ c }}" {% if filterCommand == c %}selected{% endif %}>{{ c }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="col-auto">
+            <select name="status" class="form-select form-select-sm">
+                <option value="">Todos os status</option>
+                <option value="success" {% if filterStatus == 'success' %}selected{% endif %}>Sucesso</option>
+                <option value="failed" {% if filterStatus == 'failed' %}selected{% endif %}>Falhou</option>
+                <option value="running" {% if filterStatus == 'running' %}selected{% endif %}>Em execução</option>
+            </select>
+        </div>
+        <div class="col-auto">
+            <select name="origem" class="form-select form-select-sm">
+                <option value="">Todas as origens</option>
+                <option value="agendador" {% if filterOrigem == 'agendador' %}selected{% endif %}>Agendador</option>
+                <option value="manual" {% if filterOrigem == 'manual' %}selected{% endif %}>Manual</option>
+                <option value="web" {% if filterOrigem == 'web' %}selected{% endif %}>Web</option>
+            </select>
+        </div>
+        <div class="col-auto">
+            <button type="submit" class="btn btn-primary btn-sm">Filtrar</button>
+            <a href="{{ path('admin_job_runs_index') }}" class="btn btn-outline-secondary btn-sm">Limpar</a>
+        </div>
+    </form>
+
+    <div class="table-responsive">
+        <table class="table table-hover table-sm align-middle">
+            <thead class="table-dark">
+                <tr>
+                    <th>#</th>
+                    <th>Início</th>
+                    <th>Comando</th>
+                    <th>Entrada</th>
+                    <th>Status</th>
+                    <th>Origem</th>
+                    <th>Duração</th>
+                    <th>Memória</th>
+                    <th>Erro</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for r in records %}
+                <tr class="{{ r.status == 'failed' ? 'table-danger' : '' }}">
+                    <td class="text-muted">{{ r.id }}</td>
+                    <td class="text-nowrap"><small>{{ r.startedAt|date('d/m/Y H:i:s') }}</small></td>
+                    <td><code>{{ r.command }}</code></td>
+                    <td class="text-truncate" style="max-width:260px;" title="{{ r.input }}"><small>{{ r.input }}</small></td>
+                    <td>{{ m.badge(r.status) }}</td>
+                    <td><span class="badge bg-secondary">{{ r.origem }}</span></td>
+                    <td class="text-nowrap"><small>{{ m.dur(r.durationMs) }}</small></td>
+                    <td class="text-nowrap"><small>{{ r.memoryPeakMb is null ? '—' : r.memoryPeakMb|number_format(1, ',', '.') ~ ' MB' }}</small></td>
+                    <td>
+                        {% if r.error %}
+                        <details>
+                            <summary class="small text-danger">ver erro</summary>
+                            <pre class="small mb-0" style="white-space:pre-wrap;max-width:420px;">{{ r.error }}</pre>
+                        </details>
+                        {% endif %}
+                    </td>
+                </tr>
+                {% else %}
+                <tr>
+                    <td colspan="9" class="text-center text-muted py-4">Nenhuma execução registrada.</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+
+    {% if pages > 1 %}
+    <nav>
+        <ul class="pagination pagination-sm">
+            {% for p in 1..pages %}
+            <li class="page-item {{ p == page ? 'active' : '' }}">
+                <a class="page-link" href="{{ path('admin_job_runs_index', {page: p, command: filterCommand, status: filterStatus, origem: filterOrigem}) }}">{{ p }}</a>
+            </li>
+            {% endfor %}
+        </ul>
+    </nav>
+    {% endif %}
+
+    {% endif %}
+</div>
+{% endblock %}

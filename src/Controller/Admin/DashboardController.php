@@ -47,11 +47,6 @@ final class DashboardController extends AbstractDashboardController
             'Responsáveis padrão por tipo',
             'fa fa-user-check',
         )->setPermission('ROLE_ADMIN');
-        yield MenuItem::linkTo(
-            JobRunCrudController::class,
-            'Execuções do agendador',
-            'fa fa-clock',
-        )->setPermission('ROLE_ADMIN');
 
         foreach ($this->navigation() as $section) {
             yield MenuItem::section($section['label']);

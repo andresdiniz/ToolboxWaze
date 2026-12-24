@@ -6,32 +6,37 @@ namespace App\Scheduler;
 
 final class ScheduledJob
 {
-    /** @param list<array{0:string,1?:array<string,mixed>}> $commands executados em sequencia */
+    /**
+     * @param list<array{0:string,1?:array<string,mixed>}> $commands executados em sequencia
+     * @param string|null $group jobs do mesmo grupo compartilham o lock: so um roda por vez,
+     *                           os demais ficam na fila e rodam em seguida
+     */
     private function __construct(
         public readonly string $name,
         public readonly array $commands,
         public readonly ?int $everyMinutes,
         public readonly ?string $dailyAt,
         public readonly ?int $weekday = null,
+        public readonly ?string $group = null,
     ) {}
 
-    public static function every(string $name, int $minutes, array $commands): self
+    public static function every(string $name, int $minutes, array $commands, ?string $group = null): self
     {
-        return new self($name, $commands, $minutes, null);
+        return new self($name, $commands, $minutes, null, null, $group);
     }
 
-    public static function dailyAt(string $name, string $hhmm, array $commands): self
+    public static function dailyAt(string $name, string $hhmm, array $commands, ?string $group = null): self
     {
-        return new self($name, $commands, null, $hhmm);
+        return new self($name, $commands, null, $hhmm, null, $group);
     }
 
     /**
      * Semanal: dia da semana + horario.
      * $day aceita ISO (1=segunda ... 7=domingo) ou nome: seg|ter|qua|qui|sex|sab|dom (ou mon..sun).
      */
-    public static function weeklyAt(string $name, int|string $day, string $hhmm, array $commands): self
+    public static function weeklyAt(string $name, int|string $day, string $hhmm, array $commands, ?string $group = null): self
     {
-        return new self($name, $commands, null, $hhmm, self::parseWeekday($day));
+        return new self($name, $commands, null, $hhmm, self::parseWeekday($day), $group);
     }
 
     public function isDue(?\DateTimeImmutable $lastRun, \DateTimeImmutable $now): bool

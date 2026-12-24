@@ -20,7 +20,11 @@ use Symfony\Component\DependencyInjection\Attribute\Autowire;
  *   * * * * * php bin/console app:scheduler:run --env=prod >> var/log/scheduler.log 2>&1
  *
  *   php bin/console app:scheduler:run --list
- *   php bin/console app:scheduler:run --only=radares-importacao --force
+ *   php bin/console app:scheduler:run --only=radares-importacao-sp --force   (um job)
+ *   php bin/console app:scheduler:run --only=radares-importacao --force      (grupo inteiro, 1 por vez)
+ *
+ * Jobs do mesmo grupo compartilham o lock: enquanto um roda, os outros do grupo ficam
+ * pendentes (sem gravar estado) e rodam em seguida, no mesmo processo ou no proximo minuto.
  */
 #[AsCommand(name: 'app:scheduler:run', description: 'Executa os jobs vencidos (chame via cron a cada minuto)')]
 final class SchedulerRunCommand extends Command
@@ -38,7 +42,7 @@ final class SchedulerRunCommand extends Command
     protected function configure(): void
     {
         $this
-            ->addOption('only', null, InputOption::VALUE_REQUIRED, 'Roda so este job')
+            ->addOption('only', null, InputOption::VALUE_REQUIRED, 'Roda so este job (ou todos de um grupo)')
             ->addOption('force', null, InputOption::VALUE_NONE, 'Ignora o horario (com --only)')
             ->addOption('list', null, InputOption::VALUE_NONE, 'Lista jobs e ultima execucao');
     }
@@ -56,7 +60,12 @@ final class SchedulerRunCommand extends Command
         if ($input->getOption('list')) {
             foreach ($this->registry->jobs() as $j) {
                 $last = $state[$j->name] ?? null;
-                $output->writeln(sprintf('%-30s ultima: %s', $j->name, $last?->format('d/m H:i') ?? '-'));
+                $output->writeln(sprintf(
+                    '%-34s %-20s ultima: %s',
+                    $j->name,
+                    $j->group ?? '-',
+                    $last?->format('d/m H:i') ?? '-',
+                ));
             }
 
             return Command::SUCCESS;
@@ -66,7 +75,7 @@ final class SchedulerRunCommand extends Command
         $exit = Command::SUCCESS;
 
         foreach ($this->registry->jobs() as $job) {
-            if ($only !== null && $only !== $job->name) {
+            if ($only !== null && $only !== $job->name && $only !== $job->group) {
                 continue;
             }
 
@@ -75,9 +84,14 @@ final class SchedulerRunCommand extends Command
                 continue;
             }
 
-            $lock = fopen($this->dir . '/' . $job->name . '.lock', 'c');
+            // Jobs do mesmo grupo dividem o mesmo lock (1 por vez).
+            $lockName = $job->group ?? $job->name;
+            $lock     = fopen($this->dir . '/' . $lockName . '.lock', 'c');
             if ($lock === false || !flock($lock, LOCK_EX | LOCK_NB)) {
-                $output->writeln(sprintf('[%s] ja em execucao - pulando', $job->name));
+                if ($job->group === null) {
+                    $output->writeln(sprintf('[%s] ja em execucao - pulando', $job->name));
+                }
+
                 continue;
             }
 
@@ -90,6 +104,7 @@ final class SchedulerRunCommand extends Command
 
             flock($lock, LOCK_UN);
             fclose($lock);
+            gc_collect_cycles();
         }
 
         return $exit;

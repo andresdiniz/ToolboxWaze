@@ -18,7 +18,7 @@ use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
 final class JobRunLogger
 {
     private const TABLE = 'scheduler_job_run';
-    private const IGNORAR = ['app:scheduler:run'];
+    private const IGNORAR = ['app:scheduler:run', 'app:agendador:run'];
     private const RETENCAO_DIAS = 90;
 
     /** @var array<int, array{id:int, inicio:float, erro:?string}> */
@@ -122,7 +122,9 @@ final class JobRunLogger
 
         $argv = implode(' ', $_SERVER['argv'] ?? []);
 
-        return str_contains($argv, 'messenger:consume') ? 'agendador' : 'manual';
+        return str_contains($argv, 'messenger:consume') || str_contains($argv, 'app:agendador:run')
+            ? 'agendador'
+            : 'manual';
     }
 
     private function limparAntigos(): void

@@ -43,18 +43,25 @@ Para usar outro PHP: `PHP_BIN=/opt/alt/php85/usr/bin/php` no ambiente do cron, o
 
 Tipos de job (em `ScheduledJob`):
 
-- `every('nome', minutos, comandos)`
-- `dailyAt('nome', 'HH:MM', comandos)`
-- `weeklyAt('nome', 'dom', 'HH:MM', comandos)` (dia: seg|ter|qua|qui|sex|sab|dom ou 1..7)
+- `every('nome', minutos, comandos, grupo?)`
+- `dailyAt('nome', 'HH:MM', comandos, grupo?)`
+- `weeklyAt('nome', 'dom', 'HH:MM', comandos, grupo?)` (dia: seg|ter|qua|qui|sex|sab|dom ou 1..7)
+
+### Grupos (1 job por vez)
+
+Jobs com o mesmo `grupo` dividem o lock: so um roda por vez e os demais esperam na fila, sem perder a execucao.
+A importacao de radares usa isso: sao 27 jobs (`radares-importacao-ac` ... `radares-importacao-sp`), um por UF,
+todos no domingo as 03:30, rodando um estado de cada vez (SP por ultimo, por ser o mais pesado).
 
 Comandos uteis:
 
 ```bash
 php bin/console app:scheduler:run --list
-php bin/console app:scheduler:run --only=radares-importacao --force
+php bin/console app:scheduler:run --only=radares-importacao-sp --force   # so um estado
+php bin/console app:scheduler:run --only=radares-importacao --force      # todos, 1 por vez
 ```
 
-Estado em `var/scheduler/state.json`; cada job tem lock proprio em `var/scheduler/*.lock`.
+Estado em `var/scheduler/state.json`; cada job (ou grupo) tem lock proprio em `var/scheduler/*.lock`.
 Horarios em America/Sao_Paulo.
 
 ## Checklist de deploy

@@ -10,6 +10,7 @@
         "doctrine/doctrine-bundle": "^3.2",
         "doctrine/doctrine-migrations-bundle": "^4.0",
         "doctrine/orm": "^3.6.7",
+        "dragonmantank/cron-expression": "*",
         "easycorp/easyadmin-bundle": ">=5.3",
         "knpuniversity/oauth2-client-bundle": "^2.19",
         "league/oauth2-google": "^5.0",

@@ -38,6 +38,9 @@ final class ScheduleRegistry
             ScheduledJob::dailyAt('monitoring-purge', '03:00', [
                 ['app:monitoring:purge'],
             ]),
+            ScheduledJob::dailyAt('api-log-purge', '03:05', [
+                ['app:api-log:purge', ['--days' => 30]],
+            ]),
             ScheduledJob::dailyAt('notificacoes-validade', '07:00', [
                 ['app:notificacoes:validade'],
             ]),

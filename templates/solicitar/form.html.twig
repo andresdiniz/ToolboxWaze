@@ -42,7 +42,7 @@
 
                         {# ── CONTEUDO HTML ── #}
                         {% elseif campo.tipo == 'html' %}
-                            <div class="alert alert-light border">{{ extras.content|raw }}</div>
+                            <div class="alert alert-light border">{{ extras.content|sanitize_html }}</div>
 
                         {# ── TEXT / EMAIL / URL / NUMBER / DATE ── #}
                         {% elseif campo.tipo in ['text','email','url','number','date','tel'] %}

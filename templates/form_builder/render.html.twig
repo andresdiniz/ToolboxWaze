@@ -35,7 +35,7 @@
           <h{{ opcoes.nivel ?? 2 }}>{{ campo.label }}</h{{ opcoes.nivel ?? 2 }}>
         </div>
       {% elseif tipo == 'html' %}
-        <div class="col-12">{{ opcoes.content|raw }}</div>
+        <div class="col-12">{{ opcoes.content|sanitize_html }}</div>
       {% elseif tipo == 'hidden' %}
         <input type="hidden" name="{{ chave }}" value="{{ campo.valorPadrao }}">
 

@@ -1,4 +1,10 @@
 RewriteEngine On
+
+# Bloqueia pastas e arquivos internos caso o dominio aponte para a raiz do projeto.
+# Nao afeta public/ (assets) nem as rotas do Symfony.
+RewriteRule ^(\.git|\.github|\.idea|var|vendor|config|src|migrations|tests|tools|scripts|cron|translations|bin|templates)(/|$) - [F,L]
+RewriteRule ^(\.env[^/]*|composer\.(json|lock)|symfony\.lock|phpunit\.dist\.xml|importmap\.php|compose[^/]*\.ya?ml|[^/]+\.(sh|py|zip|md))$ - [F,L]
+
 RewriteCond %{REQUEST_FILENAME} !-f
 RewriteCond %{REQUEST_FILENAME} !-d
 RewriteRule ^ index.php [QSA,L]

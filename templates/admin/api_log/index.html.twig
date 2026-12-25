@@ -165,7 +165,7 @@
     <script src='https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js' crossorigin='anonymous'></script>
     <script>
     document.addEventListener('DOMContentLoaded', function () {
-        const D = {{ grafico|json_encode|raw }};
+        const D = {{ grafico|json_encode(constant('JSON_HEX_TAG') b-or constant('JSON_HEX_AMP') b-or constant('JSON_HEX_APOS') b-or constant('JSON_HEX_QUOT'))|raw }};
         if (!window.Chart || !D.labels) { return; }
         const COR = {ok: '#01696f', erro: '#dc3545', aviso: '#ffc107', info: '#0d6efd', cinza: '#6c757d'};
         const base = {responsive: true, maintainAspectRatio: false};

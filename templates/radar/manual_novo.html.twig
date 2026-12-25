@@ -31,7 +31,7 @@
   {% for type, msgs in app.flashes %}
     {% for msg in msgs %}
       <div class="alert alert-{{ type == 'error' ? 'danger' : type }} alert-dismissible fade show" role="alert">
-        {{ msg|raw }}
+        {{ msg|sanitize_html }}
         <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
       </div>
     {% endfor %}

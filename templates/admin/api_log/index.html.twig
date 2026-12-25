@@ -6,7 +6,7 @@
 <div class='container-fluid mt-4'>
 
     <div class='d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3'>
-        <h2 class='mb-0'><i class='bi bi-activity me-2'></i>Requests da API</h2>
+        <h2 class='mb-0'><i class='bi bi-activity me-2'></i>Requests da API <small class='text-muted fs-6'>(horário de Brasília)</small></h2>
         <div class='btn-group btn-group-sm' role='group' aria-label='Periodo'>
             {% for p, label in {'24h': 'Últimas 24h', '7d': '7 dias', '30d': '30 dias'} %}
                 <a href='{{ path('admin_api_log_index', {periodo: p}) }}' class='btn btn-outline-primary {{ periodo == p ? 'active' : '' }}'>{{ label }}</a>
@@ -126,7 +126,7 @@
             <tbody>
             {% for r in registros %}
                 <tr class='{{ r.status_code >= 500 ? 'table-danger' : (r.status_code >= 400 ? 'table-warning' : '') }}'>
-                    <td class='text-nowrap'><small>{{ r.created_at|date('d/m/Y H:i:s') }}</small></td>
+                    <td class='text-nowrap'><small>{{ r.created_at|date('d/m/Y H:i:s', 'America/Sao_Paulo') }}</small></td>
                     <td><span class='badge bg-secondary'>{{ r.method }}</span></td>
                     <td class='text-truncate' style='max-width:320px' title='{{ r.path }}'><code>{{ r.path }}</code></td>
                     <td><span class='badge {{ r.status_code >= 500 ? 'bg-danger' : (r.status_code >= 400 ? 'bg-warning text-dark' : 'bg-success') }}'>{{ r.status_code }}</span></td>

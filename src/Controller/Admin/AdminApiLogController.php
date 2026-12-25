@@ -16,6 +16,7 @@ class AdminApiLogController extends AbstractController
     private const POR_PAGINA = 50;
     private const PERIODOS = ['24h' => 24, '7d' => 7, '30d' => 30];
     private const CLASSES = ['2xx' => [200, 299], '3xx' => [300, 399], '4xx' => [400, 499], '5xx' => [500, 599]];
+    private const FUSO = 'America/Sao_Paulo';
 
     public function __construct(private readonly Connection $db)
     {
@@ -36,13 +37,18 @@ class AdminApiLogController extends AbstractController
         $auth = (string) $request->query->get('auth', '');
         $page = max(1, (int) $request->query->get('page', 1));
 
-        $agora = new \DateTimeImmutable();
+        // Datas no banco ficam no fuso padrao do PHP (ex.: UTC); a tela exibe em America/Sao_Paulo.
+        $sp = new \DateTimeZone(self::FUSO);
+        $padrao = new \DateTimeZone(date_default_timezone_get());
+        $agora = new \DateTimeImmutable('now', $sp);
+        $deslocamento = $sp->getOffset($agora) - $padrao->getOffset($agora);
+
         $n = self::PERIODOS[$periodo];
         $horas = $periodo === '24h';
         $inicio = $horas
             ? $agora->setTime((int) $agora->format('H'), 0)->modify('-' . ($n - 1) . ' hours')
             : $agora->setTime(0, 0)->modify('-' . ($n - 1) . ' days');
-        $desde = $inicio->format('Y-m-d H:i:s');
+        $desde = $inicio->setTimezone($padrao)->format('Y-m-d H:i:s');
 
         $dados = [
             'tabelaOk' => true,
@@ -79,9 +85,10 @@ class AdminApiLogController extends AbstractController
 
             $fmtSql = $horas ? '%Y-%m-%d %H:00' : '%Y-%m-%d';
             $fmtPhp = $horas ? 'Y-m-d H:00' : 'Y-m-d';
+            $off = (int) $deslocamento;
             $linhas = [];
             foreach ($this->db->fetchAllAssociative(
-                "SELECT DATE_FORMAT(created_at, '{$fmtSql}') AS b, COUNT(*) AS total,
+                "SELECT DATE_FORMAT(created_at + INTERVAL {$off} SECOND, '{$fmtSql}') AS b, COUNT(*) AS total,
                         SUM(status_code >= 400) AS erros, AVG(duration_ms) AS avg_ms
                  FROM api_request_log WHERE created_at >= ? GROUP BY b",
                 [$desde]

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\EventSubscriber;
 
 use Doctrine\DBAL\Connection;
+use Psr\Cache\CacheItemPoolInterface;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\EventDispatcher\EventSubscriberInterface;
 use Symfony\Component\HttpKernel\Event\TerminateEvent;
@@ -15,13 +16,18 @@ use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInt
  * Grava uma linha em api_request_log para cada request a /api/*.
  * Roda no kernel.terminate (depois da resposta) e nunca quebra a request.
  * Nao grava corpo, query string nem o valor do token.
+ * Requests sem usuario (anonimos / 404 / 401) sao limitados por IP para evitar
+ * que visitantes encham a tabela.
  */
 final class ApiRequestLogSubscriber implements EventSubscriberInterface
 {
+    private const LIMITE_ANONIMO_POR_MINUTO = 30;
+
     public function __construct(
         private readonly Connection $db,
         private readonly TokenStorageInterface $tokens,
         private readonly LoggerInterface $logger,
+        private readonly CacheItemPoolInterface $cache,
     ) {
     }
 
@@ -42,6 +48,10 @@ final class ApiRequestLogSubscriber implements EventSubscriberInterface
         try {
             $inicio = (float) $request->server->get('REQUEST_TIME_FLOAT', microtime(true));
             $user = $this->tokens->getToken()?->getUser();
+
+            if ($user === null && !$this->permitirAnonimo($request->getClientIp())) {
+                return;
+            }
 
             $auth = match (true) {
                 str_starts_with($path, '/api/wme/') => 'wme',
@@ -65,6 +75,24 @@ final class ApiRequestLogSubscriber implements EventSubscriberInterface
             ]);
         } catch (\Throwable $e) {
             $this->logger->warning('Falha ao gravar api_request_log: ' . $e->getMessage());
+        }
+    }
+
+    private function permitirAnonimo(?string $ip): bool
+    {
+        try {
+            $item = $this->cache->getItem('apilog_anon_' . md5((string) $ip));
+            $n = $item->isHit() ? (int) $item->get() : 0;
+            if ($n >= self::LIMITE_ANONIMO_POR_MINUTO) {
+                return false;
+            }
+            $item->set($n + 1);
+            $item->expiresAfter(60);
+            $this->cache->save($item);
+
+            return true;
+        } catch (\Throwable) {
+            return false;
         }
     }
 }

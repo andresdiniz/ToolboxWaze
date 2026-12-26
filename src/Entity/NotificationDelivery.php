@@ -11,7 +11,7 @@ use Doctrine\ORM\Mapping as ORM;
 #[ORM\Entity(repositoryClass: NotificationDeliveryRepository::class)]
 #[ORM\Table(name: 'notificacao_envio_email')]
 #[ORM\UniqueConstraint(name: 'UNIQ_NOTIF_ENVIO_EVENTO_USER', columns: ['evento_id', 'user_id'])]
-#[ORM\Index(name: 'idx_notif_envio_estado', columns: ['estado', 'proxima_tentativa_em'])]
+#[ORM\Index(name: 'idx_notif_envio_estado', columns: ['status', 'proxima_tentativa_em'])]
 class NotificationDelivery
 {
     public const ESTADO_PENDENTE = 'pendente';

@@ -92,6 +92,37 @@ class RadarMedidorRepository extends ServiceEntityRepository
     }
 
     /**
+     * Radares com data_validade anterior ao corte (e não mesclados).
+     * Usa DBAL nativo (STR_TO_DATE não é suportado no DQL).
+     *
+     * @return RadarMedidor[]
+     */
+    public function findVencidosAntesDe(\DateTimeInterface $corte): array
+    {
+        $dv = $this->dateConv('data_validade');
+
+        $ids = array_column($this->db->fetchAllAssociative(
+            "SELECT id FROM radar_medidor
+             WHERE data_validade IS NOT NULL
+               AND data_validade <> ''
+               AND merged_into_id IS NULL
+               AND $dv < ?
+             ORDER BY $dv ASC",
+            [$corte->format('Y-m-d')]
+        ), 'id');
+
+        if ($ids === []) {
+            return [];
+        }
+
+        return $this->createQueryBuilder('r')
+            ->where('r.id IN (:ids)')
+            ->setParameter('ids', $ids)
+            ->getQuery()
+            ->getResult();
+    }
+
+    /**
      * Busca radares recentes via DBAL nativo (STR_TO_DATE é MySQL, não suportado no DQL).
      *
      * @return RadarMedidor[]

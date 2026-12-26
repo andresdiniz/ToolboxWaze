@@ -29,20 +29,26 @@ class UserRepository extends ServiceEntityRepository
     }
 
     /**
-     * Retorna usuários aprovados que possuem a role informada (ex.: ROLE_EDITOR).
-     * O campo roles é JSON, então usamos LIKE com a role entre aspas.
+     * Retorna usuários aprovados que possuem a role informada.
+     *
+     * ROLE_USER é implícita (User::getRoles() sempre a adiciona e ela não fica
+     * salva no banco), então para ela retorna todos os usuários aprovados.
+     * Para as demais, o campo roles é JSON: usamos LIKE com a role entre aspas.
      *
      * @return User[]
      */
     public function findByRole(string $role): array
     {
-        return $this->createQueryBuilder('u')
-            ->where('u.roles LIKE :role')
-            ->andWhere('u.status = :status')
-            ->setParameter('role', '%' . json_encode($role) . '%')
-            ->setParameter('status', User::STATUS_APPROVED)
-            ->getQuery()
-            ->getResult();
+        $qb = $this->createQueryBuilder('u')
+            ->where('u.status = :status')
+            ->setParameter('status', User::STATUS_APPROVED);
+
+        if ($role !== 'ROLE_USER') {
+            $qb->andWhere('u.roles LIKE :role')
+                ->setParameter('role', '%' . json_encode($role) . '%');
+        }
+
+        return $qb->getQuery()->getResult();
     }
 
     /** Retorna todos os usuários com ROLE_ADMIN */

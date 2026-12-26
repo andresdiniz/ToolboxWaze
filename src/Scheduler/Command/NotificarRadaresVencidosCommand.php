@@ -17,7 +17,7 @@ use Symfony\Component\Messenger\MessageBusInterface;
 
 /**
  * Verifica radares com data de fim vencida há mais de 30 dias e dispara
- * e-mail de aviso para todos os editores (ROLE_EDITOR) via Messenger.
+ * e-mail de aviso para todos os usuários aprovados (ROLE_USER) via Messenger.
  *
  * Ideal para rodar como cron diário:
  *   0 8 * * * php /caminho/bin/console app:notificar-radares-vencidos
@@ -34,7 +34,7 @@ use Symfony\Component\Messenger\MessageBusInterface;
  */
 #[AsCommand(
     name: 'app:notificar-radares-vencidos',
-    description: 'Notifica editores sobre radares com data de fim vencida há mais de N dias',
+    description: 'Notifica usuários (ROLE_USER) sobre radares com data de fim vencida há mais de N dias',
 )]
 final class NotificarRadaresVencidosCommand extends Command
 {
@@ -70,16 +70,16 @@ final class NotificarRadaresVencidosCommand extends Command
             return Command::SUCCESS;
         }
 
-        // Busca todos os editores
-        $editores = $this->userRepo->findByRole('ROLE_EDITOR');
+        // Busca todos os usuários aprovados (ROLE_USER é implícita)
+        $editores = $this->userRepo->findByRole('ROLE_USER');
 
         if (empty($editores)) {
-            $io->warning('Nenhum editor (ROLE_EDITOR) encontrado. Nenhum e-mail enviado.');
+            $io->warning('Nenhum usuário (ROLE_USER) aprovado encontrado. Nenhum e-mail enviado.');
             return Command::SUCCESS;
         }
 
         $io->section(sprintf(
-            '%d radar(es) vencido(s) • %d editor(es) • dry-run: %s',
+            '%d radar(es) vencido(s) • %d usuário(s) • dry-run: %s',
             count($radares),
             count($editores),
             $dryRun ? 'SIM' : 'NÃO'
@@ -111,7 +111,7 @@ final class NotificarRadaresVencidosCommand extends Command
             }
         }
 
-        $io->table(['Radar', 'Data fim', 'Editor', 'Status'], $rows);
+        $io->table(['Radar', 'Data fim', 'Usuário', 'Status'], $rows);
 
         if ($dryRun) {
             $io->note("Dry-run: {$total} e-mail(s) seriam despachados. Rode sem --dry-run para disparar.");

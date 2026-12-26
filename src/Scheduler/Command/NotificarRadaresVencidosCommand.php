@@ -30,6 +30,10 @@ use Symfony\Component\Messenger\MessageBusInterface;
  *   php bin/console app:notificar-radares-vencidos --dry-run
  *   php bin/console app:notificar-radares-vencidos
  *   php bin/console app:notificar-radares-vencidos --dias=14
+ *
+ * TESTE (envia so para 1 usuario e/ou so 1 UF):
+ *   php bin/console app:notificar-radares-vencidos --dias=60 --email=voce@exemplo.com
+ *   php bin/console app:notificar-radares-vencidos --dias=60 --email=voce@exemplo.com --uf=MG
  */
 #[AsCommand(
     name: 'app:notificar-radares-vencidos',
@@ -50,6 +54,8 @@ final class NotificarRadaresVencidosCommand extends Command
         $this
             ->addOption('dias',    null, InputOption::VALUE_REQUIRED, 'Janela: radares vencidos nos ultimos N dias', 7)
             ->addOption('dry-run', null, InputOption::VALUE_NONE,     'Lista sem disparar e-mails')
+            ->addOption('email',   null, InputOption::VALUE_REQUIRED, 'TESTE: envia somente para este e-mail (deve ser um usuario aprovado com acesso)')
+            ->addOption('uf',      null, InputOption::VALUE_REQUIRED, 'TESTE: considera somente os radares desta UF')
         ;
     }
 
@@ -58,6 +64,9 @@ final class NotificarRadaresVencidosCommand extends Command
         $io     = new SymfonyStyle($input, $output);
         $dias   = max(1, (int) $input->getOption('dias'));
         $dryRun = (bool) $input->getOption('dry-run');
+
+        $emailFiltro = mb_strtolower(trim((string) $input->getOption('email')));
+        $ufFiltro    = strtoupper(trim((string) $input->getOption('uf')));
 
         $fim    = new \DateTimeImmutable('today');
         $inicio = $fim->modify("-{$dias} days");
@@ -82,11 +91,21 @@ final class NotificarRadaresVencidosCommand extends Command
                 ++$semUf;
                 continue;
             }
+            if ($ufFiltro !== '' && $uf !== $ufFiltro) {
+                continue;
+            }
             $porUf[$uf][] = $radar;
         }
 
         if ($semUf > 0) {
             $io->warning("{$semUf} radar(es) vencido(s) sem UF foram ignorados.");
+        }
+
+        if ($porUf === []) {
+            $io->warning($ufFiltro !== ''
+                ? "Nenhum radar vencido na UF {$ufFiltro} no periodo."
+                : 'Nenhum radar vencido com UF no periodo.');
+            return Command::SUCCESS;
         }
 
         ksort($porUf);
@@ -102,6 +121,10 @@ final class NotificarRadaresVencidosCommand extends Command
             }
 
             foreach ($usuarios as $usuario) {
+                if ($emailFiltro !== '' && mb_strtolower($usuario->getEmail()) !== $emailFiltro) {
+                    continue;
+                }
+
                 $id = $usuario->getId();
                 $porUsuario[$id]['user'] = $usuario;
                 foreach ($radaresUf as $radar) {
@@ -112,13 +135,15 @@ final class NotificarRadaresVencidosCommand extends Command
         }
 
         if ($porUsuario === []) {
-            $io->warning('Nenhum destinatario encontrado. Nenhum e-mail enviado.');
+            $io->warning($emailFiltro !== ''
+                ? "O e-mail {$emailFiltro} nao e um usuario aprovado com acesso aos radares vencidos do periodo."
+                : 'Nenhum destinatario encontrado. Nenhum e-mail enviado.');
             return Command::SUCCESS;
         }
 
         $io->section(sprintf(
             '%d radar(es) vencido(s) entre %s e %s • %d usuario(s) • dry-run: %s',
-            count($radares) - $semUf,
+            array_sum(array_map('count', $porUf)),
             $inicio->format('d/m/Y'),
             $fim->modify('-1 day')->format('d/m/Y'),
             count($porUsuario),

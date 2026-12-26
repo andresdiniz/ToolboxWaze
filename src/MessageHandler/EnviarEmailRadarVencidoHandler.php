@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\MessageHandler;
 
+use App\Entity\RadarMedidor;
+use App\Entity\User;
 use App\Message\EnviarEmailRadarVencido;
 use App\Repository\RadarMedidorRepository;
 use App\Repository\UserRepository;
@@ -12,60 +14,57 @@ use Psr\Log\LoggerInterface;
 use Symfony\Component\Messenger\Attribute\AsMessageHandler;
 
 /**
- * Envia aviso de radar vencido (data_fim > 30 dias atrás) para editores.
+ * Envia UM e-mail resumo ao usuario com os radares que venceram no periodo
+ * (somente das UFs a que ele tem acesso; a filtragem e feita no comando).
  */
 #[AsMessageHandler]
 final class EnviarEmailRadarVencidoHandler
 {
     public function __construct(
-        private readonly EmailSender           $emailSender,
+        private readonly EmailSender            $emailSender,
         private readonly RadarMedidorRepository $radarRepo,
-        private readonly UserRepository        $userRepo,
-        private readonly LoggerInterface       $emailQueueLogger,
+        private readonly UserRepository         $userRepo,
+        private readonly LoggerInterface        $emailQueueLogger,
     ) {}
 
     public function __invoke(EnviarEmailRadarVencido $message): void
     {
         $context = [
-            'radar_id'  => $message->radarId,
-            'editor_id' => $message->editorId,
+            'user_id' => $message->userId,
+            'radares' => count($message->radarIds),
         ];
 
         try {
-            $radar = $this->radarRepo->find($message->radarId);
-            if (!$radar) {
-                $this->emailQueueLogger->warning('EnviarEmailRadarVencido: radar não encontrado', $context);
+            $user = $this->userRepo->find($message->userId);
+            if (!$user instanceof User || !$user->isApproved()) {
+                $this->emailQueueLogger->warning('EnviarEmailRadarVencido: usuario nao encontrado ou nao aprovado', $context);
                 return;
             }
 
-            $editor = $this->userRepo->find($message->editorId);
-            if (!$editor) {
-                $this->emailQueueLogger->warning('EnviarEmailRadarVencido: editor não encontrado', $context);
+            /** @var list<RadarMedidor> $radares */
+            $radares = $this->radarRepo->findBy(['id' => $message->radarIds]);
+            if ($radares === []) {
+                $this->emailQueueLogger->warning('EnviarEmailRadarVencido: nenhum radar encontrado', $context);
                 return;
             }
 
-            if (!in_array('ROLE_EDITOR', (array) $editor->getRoles(), true)) {
-                $this->emailQueueLogger->warning('EnviarEmailRadarVencido: destinatário não é ROLE_EDITOR', array_merge($context, [
-                    'roles' => $editor->getRoles(),
-                ]));
-                return;
-            }
-
-            $this->emailSender->send(
-                $editor->getEmail(),
-                $editor->getNome() ?? $editor->getEmail(),
-                '[ToolboxWaze] Radar vencido há mais de 30 dias — ação necessária',
-                $this->buildTemplate($radar, $editor)
+            usort($radares, static fn (RadarMedidor $a, RadarMedidor $b): int =>
+                [$a->getSiglaUf(), $a->getMunicipio(), $a->getLogradouro()]
+                <=> [$b->getSiglaUf(), $b->getMunicipio(), $b->getLogradouro()]
             );
 
-            $this->emailQueueLogger->info('Email radar_vencido enviado', array_merge($context, [
-                'destinatario' => $editor->getEmail(),
-                'radar_codigo' => method_exists($radar, 'getCodigo') ? $radar->getCodigo() : null,
-                'data_fim'     => method_exists($radar, 'getDataFim') && $radar->getDataFim()
-                    ? $radar->getDataFim()->format('Y-m-d')
-                    : null,
-            ]));
+            $total = count($radares);
 
+            $this->emailSender->send(
+                $user->getEmail(),
+                $user->getName() !== '' ? $user->getName() : $user->getEmail(),
+                sprintf('[ToolboxWaze] %d radar(es) com validade vencida na semana', $total),
+                $this->buildTemplate($radares, $user, $message->periodoInicio, $message->periodoFim)
+            );
+
+            $this->emailQueueLogger->info('Email radares_vencidos enviado', array_merge($context, [
+                'destinatario' => $user->getEmail(),
+            ]));
         } catch (\Throwable $e) {
             $this->emailQueueLogger->error('EnviarEmailRadarVencido: falha', array_merge($context, [
                 'exception' => $e->getMessage(),
@@ -75,20 +74,47 @@ final class EnviarEmailRadarVencidoHandler
         }
     }
 
-    private function buildTemplate(object $radar, object $editor): string
+    /** @param list<RadarMedidor> $radares */
+    private function buildTemplate(array $radares, User $user, string $inicio, string $fim): string
     {
-        $nomeEditor = htmlspecialchars($editor->getNome() ?? $editor->getEmail(), ENT_QUOTES);
-        $codigo     = htmlspecialchars(method_exists($radar, 'getCodigo') ? (string) $radar->getCodigo() : '#' . $radar->getId(), ENT_QUOTES);
-        $dataFim    = (method_exists($radar, 'getDataFim') && $radar->getDataFim())
-            ? $radar->getDataFim()->format('d/m/Y')
-            : 'não informada';
+        $e = static fn (?string $v): string => htmlspecialchars((string) $v, ENT_QUOTES);
+
+        $nome    = $e($user->getName() !== '' ? $user->getName() : $user->getEmail());
         $baseUrl = $this->emailSender->baseUrl();
+        $de      = (new \DateTimeImmutable($inicio))->format('d/m/Y');
+        $ate     = (new \DateTimeImmutable($fim))->modify('-1 day')->format('d/m/Y');
+        $total   = count($radares);
+
+        $linhas = '';
+        foreach ($radares as $radar) {
+            $linhas .= sprintf(
+                '<tr><td style="padding:6px;border:1px solid #ddd">%s</td>'
+                . '<td style="padding:6px;border:1px solid #ddd">%s</td>'
+                . '<td style="padding:6px;border:1px solid #ddd">%s</td>'
+                . '<td style="padding:6px;border:1px solid #ddd">%s</td></tr>',
+                $e($radar->getSiglaUf()),
+                $e($radar->getMunicipio()),
+                $e($radar->getLogradouro()),
+                $e($radar->getDataValidade() ?? '-')
+            );
+        }
 
         return <<<HTML
-        <p>Olá, <strong>{$nomeEditor}</strong>!</p>
-        <p>O radar <strong>{$codigo}</strong> está com a data de vigência vencida
-           (<strong>{$dataFim}</strong>) há mais de 30 dias.</p>
-        <p>Por favor, atualize ou remova este registro no sistema:</p>
+        <p>Olá, <strong>{$nome}</strong>!</p>
+        <p><strong>{$total}</strong> radar(es) das suas UFs tiveram a validade vencida entre
+           <strong>{$de}</strong> e <strong>{$ate}</strong>:</p>
+        <table style="border-collapse:collapse;font-size:14px">
+          <thead>
+            <tr>
+              <th style="padding:6px;border:1px solid #ddd;text-align:left">UF</th>
+              <th style="padding:6px;border:1px solid #ddd;text-align:left">Município</th>
+              <th style="padding:6px;border:1px solid #ddd;text-align:left">Logradouro</th>
+              <th style="padding:6px;border:1px solid #ddd;text-align:left">Validade</th>
+            </tr>
+          </thead>
+          <tbody>{$linhas}</tbody>
+        </table>
+        <p>Por favor, atualize ou remova estes registros no sistema:</p>
         <p><a href="{$baseUrl}/admin">Acessar o painel</a></p>
         <p>Esta é uma notificação automática do ToolboxWaze.</p>
         HTML;

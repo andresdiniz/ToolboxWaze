@@ -16,29 +16,24 @@ use Symfony\Component\Console\Style\SymfonyStyle;
 use Symfony\Component\Messenger\MessageBusInterface;
 
 /**
- * Verifica radares com data de validade vencida há mais de N dias e dispara
- * e-mail de aviso via Messenger, SOMENTE para os usuários aprovados com acesso
- * à UF de cada radar (mesma regra de UserRepository::findApprovedComAcessoUf):
+ * Avisa sobre radares cuja validade venceu na ultima semana (padrao: 7 dias,
+ * de [hoje-7, hoje) ), em UM e-mail resumo por usuario, contendo apenas os
+ * radares das UFs a que o usuario tem acesso (UserRepository::findApprovedComAcessoUf):
  *   - ROLE_ADMIN e ROLE_GLOBAL_CHAMP: todas as UFs
  *   - PERM_RADARES com allowedUfs nulo: todas as UFs
  *   - PERM_RADARES com allowedUfs contendo a UF: apenas essas UFs
  *
- * Ideal para rodar como cron diário:
- *   0 8 * * * php /caminho/bin/console app:notificar-radares-vencidos
+ * Rodando 1x por semana (segunda 08:00), as janelas nao se sobrepoem:
+ * cada radar e avisado uma unica vez.
  *
  * USO MANUAL:
- *   # Simulação (dry-run) — lista radares sem disparar e-mails
  *   php bin/console app:notificar-radares-vencidos --dry-run
- *
- *   # Execução real
  *   php bin/console app:notificar-radares-vencidos
- *
- *   # Alterar o limite de dias (padrão: 30)
- *   php bin/console app:notificar-radares-vencidos --dias=45
+ *   php bin/console app:notificar-radares-vencidos --dias=14
  */
 #[AsCommand(
     name: 'app:notificar-radares-vencidos',
-    description: 'Notifica usuários com acesso à UF sobre radares com validade vencida há mais de N dias',
+    description: 'Envia resumo por usuario dos radares que venceram nos ultimos N dias (padrao 7), por UF de acesso',
 )]
 final class NotificarRadaresVencidosCommand extends Command
 {
@@ -53,7 +48,7 @@ final class NotificarRadaresVencidosCommand extends Command
     protected function configure(): void
     {
         $this
-            ->addOption('dias',    null, InputOption::VALUE_REQUIRED, 'Dias mínimos após vencimento', 30)
+            ->addOption('dias',    null, InputOption::VALUE_REQUIRED, 'Janela: radares vencidos nos ultimos N dias', 7)
             ->addOption('dry-run', null, InputOption::VALUE_NONE,     'Lista sem disparar e-mails')
         ;
     }
@@ -61,21 +56,26 @@ final class NotificarRadaresVencidosCommand extends Command
     protected function execute(InputInterface $input, OutputInterface $output): int
     {
         $io     = new SymfonyStyle($input, $output);
-        $dias   = (int) $input->getOption('dias');
+        $dias   = max(1, (int) $input->getOption('dias'));
         $dryRun = (bool) $input->getOption('dry-run');
 
-        $corte  = new \DateTimeImmutable("-{$dias} days");
+        $fim    = new \DateTimeImmutable('today');
+        $inicio = $fim->modify("-{$dias} days");
 
-        $radares = $this->radarRepo->findVencidosAntesDe($corte);
+        $radares = $this->radarRepo->findVencidosNoPeriodo($inicio, $fim);
 
-        if (empty($radares)) {
-            $io->success("Nenhum radar vencido há mais de {$dias} dias encontrado.");
+        if ($radares === []) {
+            $io->success(sprintf(
+                'Nenhum radar venceu entre %s e %s.',
+                $inicio->format('d/m/Y'),
+                $fim->modify('-1 day')->format('d/m/Y')
+            ));
             return Command::SUCCESS;
         }
 
         // Agrupa os radares por UF
-        $porUf   = [];
-        $semUf   = 0;
+        $porUf = [];
+        $semUf = 0;
         foreach ($radares as $radar) {
             $uf = strtoupper(trim((string) $radar->getSiglaUf()));
             if ($uf === '') {
@@ -91,59 +91,75 @@ final class NotificarRadaresVencidosCommand extends Command
 
         ksort($porUf);
 
-        $io->section(sprintf(
-            '%d radar(es) vencido(s) em %d UF(s) • dry-run: %s',
-            count($radares) - $semUf,
-            count($porUf),
-            $dryRun ? 'SIM' : 'NÃO'
-        ));
-
-        $rows  = [];
-        $total = 0;
-
+        // Monta, por usuario, a lista de radares das UFs que ele acessa
+        $porUsuario = [];
         foreach ($porUf as $uf => $radaresUf) {
             $usuarios = $this->userRepo->findApprovedComAcessoUf($uf);
 
-            if (empty($usuarios)) {
-                $io->note(sprintf('UF %s: %d radar(es) vencido(s), mas nenhum usuário com acesso.', $uf, count($radaresUf)));
+            if ($usuarios === []) {
+                $io->note(sprintf('UF %s: %d radar(es) vencido(s), mas nenhum usuario com acesso.', $uf, count($radaresUf)));
                 continue;
             }
 
-            foreach ($radaresUf as $radar) {
-                $codigo  = method_exists($radar, 'getCodigo') ? $radar->getCodigo() : '#' . $radar->getId();
-                $dataFim = (method_exists($radar, 'getDataFim') && $radar->getDataFim())
-                    ? $radar->getDataFim()->format('d/m/Y')
-                    : '-';
-
-                foreach ($usuarios as $usuario) {
-                    if (!$dryRun) {
-                        try {
-                            $this->bus->dispatch(new EnviarEmailRadarVencido($radar->getId(), $usuario->getId()));
-                            $status = '✅ despachado';
-                        } catch (\Throwable $e) {
-                            $status = '❌ ' . $e->getMessage();
-                        }
-                    } else {
-                        $status = '🔍 dry-run';
-                    }
-
-                    $rows[] = [$uf, $codigo, $dataFim, $usuario->getEmail(), $status];
-                    ++$total;
+            foreach ($usuarios as $usuario) {
+                $id = $usuario->getId();
+                $porUsuario[$id]['user'] = $usuario;
+                foreach ($radaresUf as $radar) {
+                    $porUsuario[$id]['radares'][] = $radar->getId();
+                    $porUsuario[$id]['ufs'][$uf] = true;
                 }
             }
         }
 
-        if ($rows === []) {
-            $io->warning('Nenhum destinatário encontrado. Nenhum e-mail enviado.');
+        if ($porUsuario === []) {
+            $io->warning('Nenhum destinatario encontrado. Nenhum e-mail enviado.');
             return Command::SUCCESS;
         }
 
-        $io->table(['UF', 'Radar', 'Data fim', 'Usuário', 'Status'], $rows);
+        $io->section(sprintf(
+            '%d radar(es) vencido(s) entre %s e %s • %d usuario(s) • dry-run: %s',
+            count($radares) - $semUf,
+            $inicio->format('d/m/Y'),
+            $fim->modify('-1 day')->format('d/m/Y'),
+            count($porUsuario),
+            $dryRun ? 'SIM' : 'NAO'
+        ));
+
+        $rows = [];
+        foreach ($porUsuario as $userId => $dados) {
+            $usuario  = $dados['user'];
+            $radarIds = array_values(array_unique($dados['radares']));
+
+            if (!$dryRun) {
+                try {
+                    $this->bus->dispatch(new EnviarEmailRadarVencido(
+                        (int) $userId,
+                        $radarIds,
+                        $inicio->format('Y-m-d'),
+                        $fim->format('Y-m-d'),
+                    ));
+                    $status = 'despachado';
+                } catch (\Throwable $e) {
+                    $status = 'ERRO: ' . $e->getMessage();
+                }
+            } else {
+                $status = 'dry-run';
+            }
+
+            $rows[] = [
+                $usuario->getEmail(),
+                implode(',', array_keys($dados['ufs'])),
+                count($radarIds),
+                $status,
+            ];
+        }
+
+        $io->table(['Usuario', 'UFs', 'Radares', 'Status'], $rows);
 
         if ($dryRun) {
-            $io->note("Dry-run: {$total} e-mail(s) seriam despachados. Rode sem --dry-run para disparar.");
+            $io->note(sprintf('Dry-run: %d e-mail(s) resumo seriam despachados. Rode sem --dry-run para disparar.', count($rows)));
         } else {
-            $io->success("{$total} mensagem(ns) despachada(s) via Messenger.");
+            $io->success(sprintf('%d e-mail(s) resumo despachado(s) via Messenger.', count($rows)));
             $io->note('Execute: php bin/console messenger:consume async -vv');
         }
 

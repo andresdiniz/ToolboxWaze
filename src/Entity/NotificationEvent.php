@@ -10,7 +10,7 @@ use Doctrine\ORM\Mapping as ORM;
 
 #[ORM\Entity(repositoryClass: NotificationEventRepository::class)]
 #[ORM\Table(name: 'notificacao_evento')]
-#[ORM\Index(name: 'idx_notif_evento_tipo', columns: ['tipo'])]
+#[ORM\Index(name: 'idx_notif_evento_tipo', columns: ['type'])]
 #[ORM\Index(name: 'idx_notif_evento_entidade', columns: ['entidade_tipo', 'entidade_id'])]
 class NotificationEvent
 {

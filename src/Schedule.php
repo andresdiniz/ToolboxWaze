@@ -50,7 +50,11 @@ class Schedule implements ScheduleProviderInterface
             $this->cron('0 3 * * *', 'app:monitoring:purge'),
             $this->cron('0 7 * * *', 'app:notificacoes:validade'),
             $this->cron('10 7 * * *', 'app:notificacoes:dispositivos-expirando'),
-            $this->cron('0 8 * * *', 'app:notificar-radares-vencidos'),
+        );
+
+        // Semanais
+        $schedule->add(
+            $this->cron('0 8 * * 1', 'app:notificar-radares-vencidos'), // segunda 08:00
         );
 
         // Frequentes

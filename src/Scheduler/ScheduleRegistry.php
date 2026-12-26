@@ -34,7 +34,7 @@ final class ScheduleRegistry
     public function jobs(): array
     {
         $jobs = [
-            // ── Diarios ──────────────────────────────────────────────────────
+            // Diarios
             ScheduledJob::dailyAt('monitoring-purge', '03:00', [
                 ['app:monitoring:purge'],
             ]),
@@ -47,11 +47,13 @@ final class ScheduleRegistry
             ScheduledJob::dailyAt('notificacoes-dispositivos', '07:10', [
                 ['app:notificacoes:dispositivos-expirando'],
             ]),
-            ScheduledJob::dailyAt('radares-vencidos', '08:00', [
+
+            // Semanais
+            ScheduledJob::weeklyAt('radares-vencidos', 'seg', '08:00', [
                 ['app:notificar-radares-vencidos'],
             ]),
 
-            // ── Frequentes ───────────────────────────────────────────────────
+            // Frequentes
             ScheduledJob::every('notificacoes-enviar', 5, [
                 ['app:notificacoes:enviar'],
             ]),
@@ -67,14 +69,14 @@ final class ScheduleRegistry
                 ['messenger:consume', ['receivers' => ['async'], '--time-limit' => 50, '--memory-limit' => '128M']],
             ]),
 
-            // ── Importacoes pesadas (descomente e ajuste prazo quando for usar) ──
+            // Importacoes pesadas (descomente e ajuste prazo quando for usar)
             // ScheduledJob::weeklyAt('import-escolas', 'sab', '02:00', [['app:import-escolas']], 'importacoes'),
             // ScheduledJob::weeklyAt('import-escola-inep', 'sab', '02:30', [['app:import-escola-inep']], 'importacoes'),
             // ScheduledJob::weeklyAt('import-saude', 'sab', '03:00', [['app:import-saude']], 'importacoes'),
             // ScheduledJob::weeklyAt('import-fuel-resellers', 'sab', '03:30', [['app:import-fuel-resellers']], 'importacoes'),
         ];
 
-        // ── Radares: semanal (dom 03:30), 1 job por UF, 1 estado por vez ─────
+        // Radares: semanal (dom 03:30), 1 job por UF, 1 estado por vez.
         // Todos ficam vencidos no mesmo horario; o lock do grupo faz rodar um de cada vez,
         // na ordem da lista (SP por ultimo). Fica por ultimo na lista por ser o job mais longo.
         foreach (self::UFS as $uf) {

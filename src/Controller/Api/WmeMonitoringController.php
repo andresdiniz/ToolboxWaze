@@ -16,10 +16,13 @@ use Symfony\Component\Routing\Attribute\Route;
  * Autenticacao: firewall api_wme (WmeDeviceAuthenticator, header X-API-TOKEN).
  * Corpo: {"scriptVersion": "x.y.z", "events": [{"name": "...", "params": {...}, "occurredAt": "ISO-8601"}]}
  * Grava em monitoring_event (type = wme:<name>), visivel no Frontend Monitor.
+ *
+ * Os eventos do request sao gravados com UM unico INSERT multiplo (1 ida ao banco).
  */
 final class WmeMonitoringController extends AbstractController
 {
     private const MAX_EVENTS = 50;
+    private const COLUMNS = ['type', 'page', 'data', 'session_id', 'user_id', 'ip', 'user_agent', 'created_at'];
 
     public function __construct(
         private readonly Connection $db,
@@ -42,7 +45,7 @@ final class WmeMonitoringController extends AbstractController
         $versao = mb_substr((string) ($payload['scriptVersion'] ?? ''), 0, 32);
         $agora = new \DateTimeImmutable();
 
-        $inseridos = 0;
+        $linhas = [];
         foreach (array_slice($payload['events'], 0, self::MAX_EVENTS) as $ev) {
             if (!is_array($ev) || empty($ev['name'])) {
                 continue;
@@ -59,24 +62,37 @@ final class WmeMonitoringController extends AbstractController
                 }
             }
 
-            try {
-                $this->db->insert('monitoring_event', [
-                    'type' => mb_substr('wme:' . (string) $ev['name'], 0, 64),
-                    'page' => 'wme-userscript',
-                    'data' => json_encode([
-                        'script_version' => $versao,
-                        'params' => is_array($ev['params'] ?? null) ? $ev['params'] : [],
-                    ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
-                    'session_id' => '',
-                    'user_id' => $userId,
-                    'ip' => $ip,
-                    'user_agent' => $ua,
-                    'created_at' => $quando->format('Y-m-d H:i:s'),
-                ]);
-                ++$inseridos;
-            } catch (\Throwable $e) {
-                $this->logger->warning('wme_monitoring db error: ' . $e->getMessage());
-            }
+            $linhas[] = [
+                mb_substr('wme:' . (string) $ev['name'], 0, 64),
+                'wme-userscript',
+                json_encode([
+                    'script_version' => $versao,
+                    'params' => is_array($ev['params'] ?? null) ? $ev['params'] : [],
+                ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE | JSON_PARTIAL_OUTPUT_ON_ERROR),
+                '',
+                $userId,
+                $ip,
+                $ua,
+                $quando->format('Y-m-d H:i:s'),
+            ];
+        }
+
+        if ($linhas === []) {
+            return new JsonResponse(['ok' => true, 'inserted' => 0]);
+        }
+
+        $grupo = '(' . implode(',', array_fill(0, count(self::COLUMNS), '?')) . ')';
+        $sql = sprintf(
+            'INSERT INTO monitoring_event (%s) VALUES %s',
+            implode(', ', self::COLUMNS),
+            implode(',', array_fill(0, count($linhas), $grupo))
+        );
+
+        try {
+            $inseridos = (int) $this->db->executeStatement($sql, array_merge(...$linhas));
+        } catch (\Throwable $e) {
+            $this->logger->warning('wme_monitoring db error: ' . $e->getMessage());
+            $inseridos = 0;
         }
 
         return new JsonResponse(['ok' => true, 'inserted' => $inseridos]);

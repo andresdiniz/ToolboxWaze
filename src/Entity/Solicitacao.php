@@ -11,6 +11,7 @@ use Doctrine\ORM\Mapping as ORM;
 
 #[ORM\Entity(repositoryClass: SolicitacaoRepository::class)]
 #[ORM\Table(name: 'solicitacoes')]
+#[ORM\Index(name: 'idx_solic_solicitante_atualizada', columns: ['solicitante_email', 'atualizada_em'])]
 #[ORM\HasLifecycleCallbacks]
 class Solicitacao
 {

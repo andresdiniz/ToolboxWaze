@@ -26,6 +26,7 @@ class AdminSuspiciousRequestController extends AbstractController
         $this->denyAccessUnlessGranted('ROLE_ADMIN');
 
         $action = $request->query->get('action', ''); // 'block', 'flag' ou ''
+        $tipo   = $request->query->get('tipo', '') === 'honeypot' ? 'honeypot' : '';
         $ip     = trim((string) $request->query->get('ip', ''));
         $page   = max(1, (int) $request->query->get('page', 1));
         $limit  = 50;
@@ -35,6 +36,9 @@ class AdminSuspiciousRequestController extends AbstractController
 
         if ($action !== '') {
             $qb->andWhere('s.action = :action')->setParameter('action', $action);
+        }
+        if ($tipo === 'honeypot') {
+            $qb->andWhere('s.reasons LIKE :honeypot')->setParameter('honeypot', 'honeypot:%');
         }
         if ($ip !== '') {
             $qb->andWhere('s.ip LIKE :ip')->setParameter('ip', '%' . $ip . '%');
@@ -55,6 +59,7 @@ class AdminSuspiciousRequestController extends AbstractController
             'page'       => $page,
             'pages'      => (int) ceil($total / $limit),
             'filterAction' => $action,
+            'filterTipo'   => $tipo,
             'filterIp'     => $ip,
         ]);
     }

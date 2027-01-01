@@ -29,6 +29,10 @@ class BotDetectorService
     /** TTL do cache de rate-limit por IP (segundos). */
     private const RATE_CACHE_TTL = 5;
 
+    /** Acessos a rotas-isca (honeypot) na janela para bloquear o IP. */
+    private const HONEYPOT_BLOCK_THRESHOLD = 3;
+    private const HONEYPOT_WINDOW = '-1 hour';
+
     public function __construct(
         private readonly EntityManagerInterface $em,
         #[Autowire(service: 'cache.app')]
@@ -41,6 +45,11 @@ class BotDetectorService
         $ua      = $request->headers->get('User-Agent', '');
         $path    = $request->getPathInfo();
         $reasons = [];
+
+        // Reincidente em rotas-isca: bloqueia sem gravar de novo (ja ha registros).
+        if ($ip !== 'unknown' && $this->isHoneypotRepeater($ip)) {
+            return ['action' => 'block', 'reasons' => ['honeypot_repeat']];
+        }
 
         foreach (self::MALICIOUS_UA_PATTERNS as $pattern) {
             if (preg_match($pattern, $ua)) {
@@ -76,12 +85,12 @@ class BotDetectorService
     }
 
     /**
-     * Conta registros suspeitos do IP no último minuto, não todo o tráfego.
-     * Mantém uma única leitura de cache, com TTL explícito de 5 segundos.
+     * Conta registros suspeitos do IP no ultimo minuto, nao todo o trafego.
+     * Mantem uma unica leitura de cache, com TTL explicito de 5 segundos.
      */
     private function isRateLimitExceeded(string $ip): bool
     {
-        // A versão ignora zeros sem TTL deixados pela implementação anterior.
+        // A versao ignora zeros sem TTL deixados pela implementacao anterior.
         $cacheKey = 'bot_rate_v2_' . md5($ip);
 
         $count = $this->cache->get($cacheKey, function (ItemInterface $item) use ($ip): int {
@@ -94,6 +103,25 @@ class BotDetectorService
         }, 0.0);
 
         return $count > 30;
+    }
+
+    private function isHoneypotRepeater(string $ip): bool
+    {
+        $cacheKey = 'honeypot_repeat_v1_' . md5($ip);
+
+        try {
+            $count = $this->cache->get($cacheKey, function (ItemInterface $item) use ($ip): int {
+                $item->expiresAfter(self::RATE_CACHE_TTL);
+
+                return $this->em
+                    ->getRepository(SuspiciousRequest::class)
+                    ->countHoneypotByIp($ip, new \DateTimeImmutable(self::HONEYPOT_WINDOW));
+            }, 0.0);
+        } catch (\Throwable) {
+            return false;
+        }
+
+        return $count >= self::HONEYPOT_BLOCK_THRESHOLD;
     }
 
     private function persistSuspicion(

@@ -55,6 +55,12 @@
             </select>
         </div>
         <div class="col-auto">
+            <select name="tipo" class="form-select form-select-sm">
+                <option value="" {% if filterTipo == '' %}selected{% endif %}>Todos os tipos</option>
+                <option value="honeypot" {% if filterTipo == 'honeypot' %}selected{% endif %}>🍯 Honeypot</option>
+            </select>
+        </div>
+        <div class="col-auto">
             <input type="text" name="ip" class="form-control form-control-sm" placeholder="Filtrar por IP" value="{{ filterIp }}">
         </div>
         <div class="col-auto">
@@ -80,11 +86,14 @@
             </thead>
             <tbody>
                 {% for r in records %}
+                {% set isHoneypot = r.reasons starts with 'honeypot:' %}
                 <tr class="{{ r.action == 'block' ? 'table-danger' : 'table-warning' }}">
                     <td class="text-muted">{{ r.id }}</td>
                     <td>
                         {% if r.action == 'block' %}
                             <span class="badge bg-danger">🚫 Bloqueado</span>
+                        {% elseif isHoneypot %}
+                            <span class="badge bg-info text-dark">🍯 Honeypot</span>
                         {% else %}
                             <span class="badge bg-warning text-dark">⚠️ Suspeito</span>
                         {% endif %}
@@ -130,7 +139,7 @@
         <ul class="pagination pagination-sm">
             {% for p in 1..pages %}
             <li class="page-item {{ p == page ? 'active' : '' }}">
-                <a class="page-link" href="?page={{ p }}&action={{ filterAction }}&ip={{ filterIp|url_encode }}">{{ p }}</a>
+                <a class="page-link" href="?page={{ p }}&action={{ filterAction }}&tipo={{ filterTipo }}&ip={{ filterIp|url_encode }}">{{ p }}</a>
             </li>
             {% endfor %}
         </ul>

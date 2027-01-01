@@ -1,0 +1,8 @@
+framework:
+    rate_limiter:
+        # Telemetria do userscript WME: chave por token do dispositivo.
+        # Independente dos demais endpoints (criacao de solicitacoes nao e afetada).
+        wme_telemetry:
+            policy: 'sliding_window'
+            limit: 30
+            interval: '1 minute'

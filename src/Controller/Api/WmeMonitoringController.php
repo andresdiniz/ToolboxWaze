@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Controller\Api;
 
+use App\Entity\WmeDispositivo;
+use App\Security\WmeDeviceAuthenticator;
 use Doctrine\DBAL\Connection;
 use Psr\Log\LoggerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
@@ -18,8 +20,9 @@ use Symfony\Component\Routing\Attribute\Route;
  * Corpo: {"scriptVersion": "x.y.z", "events": [{"name": "...", "params": {...}, "occurredAt": "ISO-8601"}]}
  * Grava em monitoring_event (type = wme:<name>), visivel no Frontend Monitor.
  *
- * Protecoes: limite de taxa por dispositivo, limite de tamanho do corpo, nome de evento
- * validado, params achatados e filtrados (sem e-mail/URL/coordenada/token) e IP anonimizado (LGPD).
+ * Protecoes: so grava com consentimento do dispositivo (LGPD), limite de taxa por dispositivo,
+ * limite de tamanho do corpo, nome de evento validado, params achatados e filtrados
+ * (sem e-mail/URL/coordenada/token) e IP anonimizado.
  * Os eventos do request sao gravados com UM unico INSERT multiplo (1 ida ao banco).
  */
 final class WmeMonitoringController extends AbstractController
@@ -45,6 +48,13 @@ final class WmeMonitoringController extends AbstractController
     #[Route('/api/wme/monitoring/events', name: 'api_wme_monitoring_events', methods: ['POST'])]
     public function events(Request $request): JsonResponse
     {
+        // Sem consentimento registrado no dispositivo (ou token legado): nada e gravado.
+        // Responde 200 para o userscript nao tentar reenviar.
+        $device = $request->attributes->get(WmeDeviceAuthenticator::ATTR_DISPOSITIVO);
+        if (!$device instanceof WmeDispositivo || !$device->isTelemetriaConsentida()) {
+            return new JsonResponse(['ok' => true, 'inserted' => 0, 'consent_required' => true]);
+        }
+
         $user = $this->getUser();
         $userId = ($user !== null && method_exists($user, 'getId')) ? $user->getId() : null;
 

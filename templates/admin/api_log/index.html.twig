@@ -16,6 +16,10 @@
 
     {% if tabelaOk %}
 
+    {% if not colunasNovas %}
+    <div class='alert alert-info py-2'>Rode <code>php bin/console doctrine:migrations:migrate</code> para ativar o motivo do erro, o apelido do WME e o histórico por dispositivo.</div>
+    {% endif %}
+
     <div class='row g-3 mb-4'>
         <div class='col-6 col-lg-2'><div class='card'><div class='card-body py-2'>
             <div class='text-muted small'>Requests</div>
@@ -73,6 +77,17 @@
         </div></div>
     </div>
 
+    {% if topErros is not empty %}
+    <div class='card mb-4 border-warning'>
+        <div class='card-header'>Motivos de erro mais frequentes <small class='text-muted'>(clique para filtrar)</small></div>
+        <div class='card-body p-2 d-flex flex-wrap gap-2'>
+            {% for e in topErros %}
+                <a href='{{ path('admin_api_log_index', {periodo: periodo, codigo: e.codigo}) }}' class='badge bg-dark text-decoration-none'>{{ e.codigo }} ({{ e.total }})</a>
+            {% endfor %}
+        </div>
+    </div>
+    {% endif %}
+
     {% if topRotas is not empty %}
     <div class='card mb-4'>
         <div class='card-header'>Resumo por endpoint</div>
@@ -98,10 +113,16 @@
     <form method='get' class='row g-2 mb-3'>
         <input type='hidden' name='periodo' value='{{ periodo }}'>
         <div class='col-auto'><input type='text' name='q' value='{{ fQ }}' class='form-control form-control-sm' placeholder='Caminho contém…'></div>
-        <div class='col-auto'><input type='text' name='usuario' value='{{ fUsuario }}' class='form-control form-control-sm' placeholder='Usuário contém…'></div>
+        <div class='col-auto'><input type='text' name='usuario' value='{{ fUsuario }}' class='form-control form-control-sm' placeholder='E-mail ou apelido contém…'></div>
+        {% if colunasNovas %}
+        <div class='col-auto'><input type='text' name='codigo' value='{{ fCodigo }}' class='form-control form-control-sm' placeholder='Código do erro' list='codigosErro'>
+            <datalist id='codigosErro'>{% for e in topErros %}<option value='{{ e.codigo }}'>{% endfor %}</datalist>
+        </div>
+        {% endif %}
         <div class='col-auto'>
             <select name='classe' class='form-select form-select-sm'>
                 <option value=''>Todos os status</option>
+                <option value='erros' {{ fClasse == 'erros' ? 'selected' : '' }}>Só erros (4xx + 5xx)</option>
                 {% for c in ['2xx', '3xx', '4xx', '5xx'] %}<option value='{{ c }}' {{ fClasse == c ? 'selected' : '' }}>{{ c }}</option>{% endfor %}
             </select>
         </div>
@@ -121,7 +142,7 @@
     <div class='table-responsive'>
         <table class='table table-hover table-sm align-middle'>
             <thead class='table-dark'>
-                <tr><th>Quando</th><th>Método</th><th>Caminho</th><th>Status</th><th>Tempo</th><th>Auth</th><th>Usuário</th><th>IP</th><th>User-Agent</th></tr>
+                <tr><th>Quando</th><th>Método</th><th>Caminho</th><th>Status</th><th>Motivo</th><th>Tempo</th><th>Auth</th><th>Usuário</th><th>IP</th><th>User-Agent</th><th></th></tr>
             </thead>
             <tbody>
             {% for r in registros %}
@@ -130,14 +151,20 @@
                     <td><span class='badge bg-secondary'>{{ r.method }}</span></td>
                     <td class='text-truncate' style='max-width:320px' title='{{ r.path }}'><code>{{ r.path }}</code></td>
                     <td><span class='badge {{ r.status_code >= 500 ? 'bg-danger' : (r.status_code >= 400 ? 'bg-warning text-dark' : 'bg-success') }}'>{{ r.status_code }}</span></td>
+                    <td class='text-nowrap'>
+                        {% if r.error_code ?? null %}
+                            <a href='{{ path('admin_api_log_index', {periodo: periodo, codigo: r.error_code}) }}' class='badge bg-dark text-decoration-none' title='{{ r.error_message ?? '' }}'>{{ r.error_code }}</a>
+                        {% else %}<span class='text-muted'>—</span>{% endif %}
+                    </td>
                     <td class='text-nowrap'><small>{{ r.duration_ms }} ms</small></td>
                     <td><small>{{ r.auth }}</small></td>
-                    <td class='text-truncate' style='max-width:200px'><small>{{ r.user_label ?: '—' }}</small></td>
+                    <td class='text-truncate' style='max-width:200px'><small>{{ r.user_label ?: '—' }}</small>{% if r.apelido ?? null %}<br><small class='text-muted'>{{ r.apelido }}</small>{% endif %}</td>
                     <td class='text-nowrap'><small>{{ r.ip ?: '—' }}</small></td>
                     <td class='text-truncate' style='max-width:240px' title='{{ r.user_agent }}'><small class='text-muted'>{{ r.user_agent ?: '—' }}</small></td>
+                    <td><a href='{{ path('admin_api_log_detail', {id: r.id, periodo: periodo}) }}' class='btn btn-outline-secondary btn-sm py-0 px-1' title='Detalhe e histórico'><i class='bi bi-search'></i></a></td>
                 </tr>
             {% else %}
-                <tr><td colspan='9' class='text-center text-muted py-4'>Nenhum request registrado neste período.</td></tr>
+                <tr><td colspan='11' class='text-center text-muted py-4'>Nenhum request registrado neste período.</td></tr>
             {% endfor %}
             </tbody>
         </table>
@@ -148,7 +175,7 @@
         <ul class='pagination pagination-sm flex-wrap'>
             {% for p in max(1, page - 5)..min(pages, page + 5) %}
             <li class='page-item {{ p == page ? 'active' : '' }}'>
-                <a class='page-link' href='{{ path('admin_api_log_index', {page: p, periodo: periodo, q: fQ, classe: fClasse, usuario: fUsuario, auth: fAuth}) }}'>{{ p }}</a>
+                <a class='page-link' href='{{ path('admin_api_log_index', {page: p, periodo: periodo, q: fQ, classe: fClasse, usuario: fUsuario, auth: fAuth, codigo: fCodigo}) }}'>{{ p }}</a>
             </li>
             {% endfor %}
         </ul>

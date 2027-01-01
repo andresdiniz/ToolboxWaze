@@ -15,8 +15,9 @@ class AdminApiLogController extends AbstractController
 {
     private const POR_PAGINA = 50;
     private const PERIODOS = ['24h' => 24, '7d' => 7, '30d' => 30];
-    private const CLASSES = ['2xx' => [200, 299], '3xx' => [300, 399], '4xx' => [400, 499], '5xx' => [500, 599]];
+    private const CLASSES = ['erros' => [400, 599], '2xx' => [200, 299], '3xx' => [300, 399], '4xx' => [400, 499], '5xx' => [500, 599]];
     private const FUSO = 'America/Sao_Paulo';
+    private const JANELA_CONTEXTO = '1 hour';
 
     public function __construct(private readonly Connection $db)
     {
@@ -35,6 +36,7 @@ class AdminApiLogController extends AbstractController
         $classe = (string) $request->query->get('classe', '');
         $usuario = trim((string) $request->query->get('usuario', ''));
         $auth = (string) $request->query->get('auth', '');
+        $codigo = trim((string) $request->query->get('codigo', ''));
         $page = max(1, (int) $request->query->get('page', 1));
 
         // Datas no banco ficam no fuso padrao do PHP (ex.: UTC); a tela exibe em America/Sao_Paulo.
@@ -50,14 +52,18 @@ class AdminApiLogController extends AbstractController
             : $agora->setTime(0, 0)->modify('-' . ($n - 1) . ' days');
         $desde = $inicio->setTimezone($padrao)->format('Y-m-d H:i:s');
 
+        $novas = $this->colunasNovas();
+
         $dados = [
             'tabelaOk' => true,
+            'colunasNovas' => $novas,
             'resumo' => ['total' => 0, 'ok' => 0, 'c4xx' => 0, 'c5xx' => 0, 'avg' => 0, 'max' => 0, 'usuarios' => 0],
             'grafico' => [],
             'registros' => [],
             'total' => 0,
             'pages' => 0,
             'topRotas' => [],
+            'topErros' => [],
             'lentas' => [],
         ];
 
@@ -145,6 +151,15 @@ class AdminApiLogController extends AbstractController
                 [$desde]
             );
 
+            if ($novas) {
+                $dados['topErros'] = $this->db->fetchAllAssociative(
+                    'SELECT error_code AS codigo, COUNT(*) AS total FROM api_request_log
+                     WHERE created_at >= ? AND status_code >= 400 AND error_code IS NOT NULL
+                     GROUP BY error_code ORDER BY total DESC LIMIT 12',
+                    [$desde]
+                );
+            }
+
             $where = 'created_at >= ?';
             $params = [$desde];
             if ($q !== '') {
@@ -156,8 +171,18 @@ class AdminApiLogController extends AbstractController
                 array_push($params, ...self::CLASSES[$classe]);
             }
             if ($usuario !== '') {
-                $where .= ' AND user_label LIKE ?';
-                $params[] = '%' . $usuario . '%';
+                if ($novas) {
+                    $where .= ' AND (user_label LIKE ? OR apelido LIKE ?)';
+                    $params[] = '%' . $usuario . '%';
+                    $params[] = '%' . $usuario . '%';
+                } else {
+                    $where .= ' AND user_label LIKE ?';
+                    $params[] = '%' . $usuario . '%';
+                }
+            }
+            if ($codigo !== '' && $novas) {
+                $where .= ' AND error_code = ?';
+                $params[] = $codigo;
             }
             if (in_array($auth, ['token', 'wme', 'sessao', 'anonimo'], true)) {
                 $where .= ' AND auth = ?';
@@ -184,7 +209,72 @@ class AdminApiLogController extends AbstractController
             'fClasse' => $classe,
             'fUsuario' => $usuario,
             'fAuth' => $auth,
+            'fCodigo' => $codigo,
         ]);
+    }
+
+    #[Route('/{id}', name: 'detail', requirements: ['id' => '\d+'], methods: ['GET'])]
+    public function detail(int $id, Request $request): Response
+    {
+        $this->denyAccessUnlessGranted('ROLE_ADMIN');
+
+        $registro = $this->db->fetchAssociative('SELECT * FROM api_request_log WHERE id = ?', [$id]);
+        if (!$registro) {
+            throw $this->createNotFoundException('Registro nao encontrado.');
+        }
+
+        $condicoes = [];
+        $params = [];
+        if (!empty($registro['user_id'])) {
+            $condicoes[] = 'user_id = ?';
+            $params[] = (int) $registro['user_id'];
+        }
+        if (!empty($registro['device_id'])) {
+            $condicoes[] = 'device_id = ?';
+            $params[] = (int) $registro['device_id'];
+        }
+        $criterio = null;
+        if ($condicoes !== []) {
+            $criterio = !empty($registro['user_id']) ? 'usuario' : 'dispositivo WME';
+        } elseif (!empty($registro['ip'])) {
+            $condicoes[] = 'ip = ?';
+            $params[] = (string) $registro['ip'];
+            $criterio = 'IP';
+        }
+
+        $contexto = [];
+        if ($condicoes !== []) {
+            $momento = new \DateTimeImmutable((string) $registro['created_at']);
+            $de = $momento->modify('-' . self::JANELA_CONTEXTO)->format('Y-m-d H:i:s');
+            $ate = $momento->modify('+' . self::JANELA_CONTEXTO)->format('Y-m-d H:i:s');
+
+            $contexto = $this->db->fetchAllAssociative(
+                'SELECT * FROM api_request_log WHERE (' . implode(' OR ', $condicoes) . ')
+                 AND created_at BETWEEN ? AND ? ORDER BY id ASC LIMIT 100',
+                [...$params, $de, $ate]
+            );
+        }
+
+        $periodo = (string) $request->query->get('periodo', '24h');
+
+        return $this->render('admin/api_log/detail.html.twig', [
+            'r' => $registro,
+            'contexto' => $contexto,
+            'criterio' => $criterio,
+            'periodo' => isset(self::PERIODOS[$periodo]) ? $periodo : '24h',
+        ]);
+    }
+
+    private function colunasNovas(): bool
+    {
+        try {
+            return (int) $this->db->fetchOne(
+                "SELECT COUNT(*) FROM information_schema.COLUMNS
+                 WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'api_request_log' AND COLUMN_NAME = 'error_code'"
+            ) > 0;
+        } catch (\Throwable) {
+            return false;
+        }
     }
 
     /** @return array{labels: list<string>, values: list<int>} */

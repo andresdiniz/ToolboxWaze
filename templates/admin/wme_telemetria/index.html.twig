@@ -1,0 +1,201 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}Telemetria do WME{% endblock %}
+
+{% block body %}
+<div class='container-fluid mt-4'>
+
+    <div class='d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3'>
+        <h2 class='mb-0'><i class='bi bi-broadcast me-2'></i>Telemetria do WME <small class='text-muted fs-6'>(horário de Brasília)</small></h2>
+        <div class='btn-group btn-group-sm' role='group' aria-label='Periodo'>
+            {% for p, label in {'24h': 'Últimas 24h', '7d': '7 dias', '30d': '30 dias'} %}
+                <a href='{{ path('admin_wme_telemetria_index', {periodo: p}) }}' class='btn btn-outline-primary {{ periodo == p ? 'active' : '' }}'>{{ label }}</a>
+            {% endfor %}
+        </div>
+    </div>
+
+    <p class='text-muted small'>Mostra só eventos de dispositivos que aceitaram as estatísticas de uso. IP guardado com o último octeto zerado; retenção definida por <code>app:monitoring:purge</code>.</p>
+
+    {% if tabelaOk %}
+
+    <div class='row g-3 mb-4'>
+        <div class='col-6 col-lg-3'><div class='card'><div class='card-body py-2'>
+            <div class='text-muted small'>Eventos</div>
+            <div class='fs-3 fw-semibold'>{{ resumo.total|number_format(0, ',', '.') }}</div>
+        </div></div></div>
+        <div class='col-6 col-lg-3'><div class='card'><div class='card-body py-2'>
+            <div class='text-muted small'>Usuários distintos</div>
+            <div class='fs-3 fw-semibold'>{{ resumo.usuarios }}</div>
+        </div></div></div>
+        <div class='col-6 col-lg-3'><div class='card border-danger'><div class='card-body py-2'>
+            <div class='text-muted small'>Erros de API (<code>api_error</code>)</div>
+            <div class='fs-3 fw-semibold text-danger'>{{ resumo.erros|number_format(0, ',', '.') }}</div>
+        </div></div></div>
+        <div class='col-6 col-lg-3'><div class='card border-success'><div class='card-body py-2'>
+            <div class='text-muted small'>Dispositivos com consentimento</div>
+            {% if consentimento is not null %}
+                <div class='fs-3 fw-semibold text-success'>{{ consentimento.consentidos }} <small class='text-muted fs-6'>/ {{ consentimento.ativos }} ativos</small></div>
+            {% else %}
+                <div class='fs-6 text-muted'>Indisponível (rode a migration)</div>
+            {% endif %}
+        </div></div></div>
+    </div>
+
+    <div class='row g-3 mb-3'>
+        <div class='col-lg-8'><div class='card h-100'>
+            <div class='card-header'>Eventos e erros ao longo do tempo</div>
+            <div class='card-body' style='height:300px'><canvas id='chTempo'></canvas></div>
+        </div></div>
+        <div class='col-lg-4'><div class='card h-100'>
+            <div class='card-header'>Versões do script</div>
+            <div class='card-body' style='height:300px'><canvas id='chVersoes'></canvas></div>
+        </div></div>
+    </div>
+
+    <div class='row g-3 mb-4'>
+        <div class='col-lg-4'><div class='card h-100'>
+            <div class='card-header'>Eventos mais frequentes</div>
+            <div class='card-body' style='height:320px'><canvas id='chTipos'></canvas></div>
+        </div></div>
+        <div class='col-lg-4'><div class='card h-100'>
+            <div class='card-header'>Por UF</div>
+            <div class='card-body' style='height:320px'><canvas id='chUfs'></canvas></div>
+        </div></div>
+        <div class='col-lg-4'><div class='card h-100'>
+            <div class='card-header'>Por cidade</div>
+            <div class='card-body' style='height:320px'><canvas id='chCidades'></canvas></div>
+        </div></div>
+    </div>
+
+    <div class='row g-3 mb-4'>
+        <div class='col-lg-6'><div class='card h-100'>
+            <div class='card-header'>Tempos medidos (<code>timing</code>)</div>
+            <div class='table-responsive'>
+                <table class='table table-sm table-hover align-middle mb-0'>
+                    <thead class='table-light'><tr><th>Medição</th><th class='text-end'>Amostras</th><th class='text-end'>Média</th><th class='text-end'>Máx.</th></tr></thead>
+                    <tbody>
+                    {% for t in tempos %}
+                        <tr><td><code>{{ t.nome }}</code></td><td class='text-end'>{{ t.total }}</td><td class='text-end'>{{ t.avg_ms }} ms</td><td class='text-end'>{{ t.max_ms }} ms</td></tr>
+                    {% else %}
+                        <tr><td colspan='4' class='text-center text-muted py-3'>Sem medições neste período.</td></tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div></div>
+        <div class='col-lg-6'><div class='card h-100'>
+            <div class='card-header'>Erros de API vistos pelo script</div>
+            <div class='table-responsive'>
+                <table class='table table-sm table-hover align-middle mb-0'>
+                    <thead class='table-light'><tr><th>Endpoint</th><th>Status</th><th>Código</th><th class='text-end'>Qtde</th></tr></thead>
+                    <tbody>
+                    {% for e in errosApi %}
+                        <tr><td><code>{{ e.endpoint }}</code></td><td><span class='badge {{ e.status >= 500 ? 'bg-danger' : 'bg-warning text-dark' }}'>{{ e.status }}</span></td><td><small>{{ e.codigo ?: '—' }}</small></td><td class='text-end'>{{ e.total }}</td></tr>
+                    {% else %}
+                        <tr><td colspan='4' class='text-center text-muted py-3'>Nenhum erro neste período.</td></tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div></div>
+    </div>
+
+    <form method='get' class='row g-2 mb-3'>
+        <input type='hidden' name='periodo' value='{{ periodo }}'>
+        <div class='col-auto'>
+            <select name='tipo' class='form-select form-select-sm'>
+                <option value=''>Todos os eventos</option>
+                {% for t in tipos %}<option value='{{ t }}' {{ fTipo == t ? 'selected' : '' }}>{{ t }}</option>{% endfor %}
+            </select>
+        </div>
+        <div class='col-auto'><input type='text' name='q' value='{{ fQ }}' class='form-control form-control-sm' placeholder='Dados contêm…'></div>
+        <div class='col-auto'><input type='number' min='1' name='usuario' value='{{ fUsuario }}' class='form-control form-control-sm' placeholder='ID do usuário'></div>
+        <div class='col-auto'>
+            <button type='submit' class='btn btn-primary btn-sm'>Filtrar</button>
+            <a href='{{ path('admin_wme_telemetria_index', {periodo: periodo}) }}' class='btn btn-outline-secondary btn-sm'>Limpar</a>
+        </div>
+        <div class='col-auto ms-auto'><span class='badge bg-secondary fs-6'>{{ total|number_format(0, ',', '.') }} evento(s)</span></div>
+    </form>
+
+    <div class='table-responsive'>
+        <table class='table table-hover table-sm align-middle'>
+            <thead class='table-dark'>
+                <tr><th>Quando</th><th>Evento</th><th>Usuário</th><th>IP</th><th>Dados</th></tr>
+            </thead>
+            <tbody>
+            {% for r in registros %}
+                <tr class='{{ r.type == 'wme:api_error' ? 'table-warning' : '' }}'>
+                    <td class='text-nowrap'><small>{{ r.created_at|date('d/m/Y H:i:s', 'America/Sao_Paulo') }}</small></td>
+                    <td><span class='badge bg-secondary'>{{ r.type|slice(4) }}</span></td>
+                    <td><small>{{ r.user_id ?: '—' }}</small></td>
+                    <td class='text-nowrap'><small>{{ r.ip ?: '—' }}</small></td>
+                    <td class='text-truncate' style='max-width:520px' title='{{ r.data }}'><code class='small'>{{ r.data|slice(0, 300) }}</code></td>
+                </tr>
+            {% else %}
+                <tr><td colspan='5' class='text-center text-muted py-4'>Nenhum evento neste período.</td></tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+
+    {% if pages > 1 %}
+    <nav>
+        <ul class='pagination pagination-sm flex-wrap'>
+            {% for p in max(1, page - 5)..min(pages, page + 5) %}
+            <li class='page-item {{ p == page ? 'active' : '' }}'>
+                <a class='page-link' href='{{ path('admin_wme_telemetria_index', {page: p, periodo: periodo, tipo: fTipo, q: fQ, usuario: fUsuario}) }}'>{{ p }}</a>
+            </li>
+            {% endfor %}
+        </ul>
+    </nav>
+    {% endif %}
+
+    {% endif %}
+</div>
+{% endblock %}
+
+{% block javascripts %}
+    {{ parent() }}
+    {% if tabelaOk %}
+    <script src='https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js' crossorigin='anonymous'></script>
+    <script>
+    document.addEventListener('DOMContentLoaded', function () {
+        const D = {{ grafico|json_encode(constant('JSON_HEX_TAG') b-or constant('JSON_HEX_AMP') b-or constant('JSON_HEX_APOS') b-or constant('JSON_HEX_QUOT'))|raw }};
+        if (!window.Chart || !D.labels) { return; }
+        const COR = {ok: '#01696f', erro: '#dc3545', aviso: '#ffc107', info: '#0d6efd', cinza: '#6c757d'};
+        const base = {responsive: true, maintainAspectRatio: false};
+
+        new Chart(document.getElementById('chTempo'), {
+            data: {
+                labels: D.labels,
+                datasets: [
+                    {type: 'bar', label: 'Eventos', data: D.total, backgroundColor: COR.ok},
+                    {type: 'bar', label: 'Erros de API', data: D.erros, backgroundColor: COR.erro}
+                ]
+            },
+            options: Object.assign({}, base, {
+                interaction: {mode: 'index', intersect: false},
+                scales: {y: {beginAtZero: true, ticks: {precision: 0}}}
+            })
+        });
+
+        new Chart(document.getElementById('chVersoes'), {
+            type: 'doughnut',
+            data: {labels: D.versoes.labels, datasets: [{data: D.versoes.values, backgroundColor: [COR.ok, COR.info, COR.aviso, COR.cinza, COR.erro, '#6f42c1', '#20c997', '#fd7e14']}]},
+            options: Object.assign({}, base, {plugins: {legend: {position: 'bottom'}}})
+        });
+
+        const barraH = function (id, dados, cor) {
+            new Chart(document.getElementById(id), {
+                type: 'bar',
+                data: {labels: dados.labels, datasets: [{data: dados.values, backgroundColor: cor}]},
+                options: Object.assign({}, base, {indexAxis: 'y', plugins: {legend: {display: false}}, scales: {x: {beginAtZero: true, ticks: {precision: 0}}}})
+            });
+        };
+        barraH('chTipos', D.tiposTop, COR.ok);
+        barraH('chUfs', D.ufs, COR.info);
+        barraH('chCidades', D.cidades, COR.aviso);
+    });
+    </script>
+    {% endif %}
+{% endblock %}

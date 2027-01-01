@@ -20,12 +20,39 @@
 /assets/vendor/
 ###< symfony/asset-mapper ###
 
+###> segredos e credenciais ###
+.env.prod
+.env.production
+*.pem
+*.key
+*.p12
+/config/jwt/*.pem
+###< segredos e credenciais ###
+
 ###> dev notes / scratch files ###
-*.txt
+/*.txt
+/notas*.txt
 compose.override.yaml
 ###< dev notes / scratch files ###
 
 ###> IDE e artefatos ###
 /.idea/
+/.vscode/
+*.swp
+.DS_Store
+Thumbs.db
 *.zip
+*.log
 ###< IDE e artefatos ###
+
+###> node / build ###
+/node_modules/
+###< node / build ###
+
+###> uploads e backups ###
+/public/uploads/
+/public/media/
+*.sql
+*.sql.gz
+*.bak
+###< uploads e backups ###

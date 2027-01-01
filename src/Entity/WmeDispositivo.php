@@ -60,6 +60,12 @@ class WmeDispositivo
     #[ORM\Column(name: 'criado_em', type: Types::DATETIME_IMMUTABLE)]
     private \DateTimeImmutable $criadoEm;
 
+    #[ORM\Column(name: 'telemetria_consentida', type: Types::BOOLEAN, options: ['default' => 0])]
+    private bool $telemetriaConsentida = false;
+
+    #[ORM\Column(name: 'telemetria_consentimento_em', type: Types::DATETIME_IMMUTABLE, nullable: true)]
+    private ?\DateTimeImmutable $telemetriaConsentimentoEm = null;
+
     public function __construct(string $tokenHash, User $user)
     {
         $this->tokenHash = $tokenHash;
@@ -223,5 +229,23 @@ class WmeDispositivo
     public function getCriadoEm(): \DateTimeImmutable
     {
         return $this->criadoEm;
+    }
+
+    public function isTelemetriaConsentida(): bool
+    {
+        return $this->telemetriaConsentida;
+    }
+
+    public function getTelemetriaConsentimentoEm(): ?\DateTimeImmutable
+    {
+        return $this->telemetriaConsentimentoEm;
+    }
+
+    public function definirConsentimentoTelemetria(bool $consentida): static
+    {
+        $this->telemetriaConsentida = $consentida;
+        $this->telemetriaConsentimentoEm = new \DateTimeImmutable();
+
+        return $this;
     }
 }

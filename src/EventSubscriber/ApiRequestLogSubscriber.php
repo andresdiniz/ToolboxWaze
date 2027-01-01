@@ -25,6 +25,8 @@ use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInt
  * Em respostas 4xx/5xx guarda o codigo e a mensagem do erro para apoio ao suporte.
  * Requests sem usuario (anonimos / 404 / 401) sao limitados por IP para evitar
  * que visitantes encham a tabela.
+ * GET no link de confirmacao de um dispositivo que ja esta ativo (ex.: scanner
+ * do Gmail abrindo o link depois do uso) nao e registrado: nao e erro de suporte.
  */
 final class ApiRequestLogSubscriber implements EventSubscriberInterface
 {
@@ -77,6 +79,10 @@ final class ApiRequestLogSubscriber implements EventSubscriberInterface
             $response = $event->getResponse();
             $status = $response->getStatusCode();
 
+            if ($this->ehLinkJaUsado($request, $path, $status)) {
+                return;
+            }
+
             $row = [
                 'created_at' => (new \DateTimeImmutable())->format('Y-m-d H:i:s'),
                 'method' => substr($request->getMethod(), 0, 10),
@@ -100,6 +106,30 @@ final class ApiRequestLogSubscriber implements EventSubscriberInterface
         } catch (\Throwable $e) {
             $this->logger->warning('Falha ao gravar api_request_log: ' . $e->getMessage());
         }
+    }
+
+    /**
+     * GET com 400 no link de confirmacao de um dispositivo que ja esta ativo:
+     * o link e de uso unico e costuma ser reaberto por scanners de e-mail.
+     * Links invalidos de dispositivos pendentes continuam sendo registrados.
+     */
+    private function ehLinkJaUsado(Request $request, string $path, int $status): bool
+    {
+        if ($status !== 400 || !$request->isMethod('GET')) {
+            return false;
+        }
+
+        if (preg_match('#^/api/wme/confirmar/(\d+)/#', $path, $m) !== 1) {
+            return false;
+        }
+
+        try {
+            $estado = $this->db->fetchOne('SELECT estado FROM wme_dispositivo WHERE id = ?', [(int) $m[1]]);
+        } catch (\Throwable) {
+            return false;
+        }
+
+        return $estado === WmeDispositivo::ESTADO_ATIVO;
     }
 
     private function mascararCaminho(string $path): string
